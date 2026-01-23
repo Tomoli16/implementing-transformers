@@ -118,7 +118,7 @@ def main():
     # 1. Load Model
     script_dir = os.path.dirname(os.path.abspath(__file__))
     weights_dir = os.path.join(script_dir, "../../weights_wmt17")
-    WEIGHTS_PATH = os.path.join(weights_dir, "wmt17_epoch_1.pt")
+    WEIGHTS_PATH = os.path.join(weights_dir, "wmt17_epoch_2.pt")
     
     if not os.path.exists(WEIGHTS_PATH):
         print("Checkpoint not found.")

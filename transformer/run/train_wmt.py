@@ -1,3 +1,4 @@
+import argparse
 import sys
 import os
 import torch
@@ -40,6 +41,11 @@ def count_parameters(model):
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--resume_from", type=str, default=None, help="Path to checkpoint to resume from")
+    parser.add_argument("--start_epoch", type=int, default=0, help="Epoch to start from (0-based index)")
+    args = parser.parse_args()
+
     # 1. Initialize WandB
     wandb.init(project=PROJECT_NAME, name=RUN_NAME, config={
         "batch_size": BATCH_SIZE,
@@ -54,7 +60,9 @@ def main():
         "dim_feedforward": DIM_FEEDFORWARD,
         "dropout": DROPOUT,
         "device": DEVICE,
-        "mixed_precision": MIXED_PRECISION
+        "mixed_precision": MIXED_PRECISION,
+        "resume_from": args.resume_from,
+        "start_epoch": args.start_epoch
     })
 
     print(f"Using device: {DEVICE}")
@@ -140,6 +148,10 @@ def main():
         max_len=MAX_SEQ_LENGTH
     )
     model.to(DEVICE)
+
+    if args.resume_from:
+        print(f"Resuming from checkpoint: {args.resume_from}")
+        model.load_state_dict(torch.load(args.resume_from, map_location=DEVICE))
     
     n_params = count_parameters(model)
     print(f"Model Size: {n_params} parameters")
@@ -170,9 +182,9 @@ def main():
     weights_dir = os.path.join(os.path.dirname(__file__), "../../weights_wmt17")
     os.makedirs(weights_dir, exist_ok=True)
 
-    global_step = 0
+    global_step = args.start_epoch * len(train_loader)
     
-    for epoch in range(EPOCHS):
+    for epoch in range(args.start_epoch, EPOCHS):
         model.train()
         total_loss = 0
         progress_bar = tqdm(train_loader, desc=f"Epoch {epoch+1}/{EPOCHS}")
