@@ -2,6 +2,56 @@ import torch
 import torch.nn as nn
 import math
 
+class Attention(nn.Module):
+    """
+    Scaled Dot-Product Attention mechanism.
+    Can handle padding masks and future/causal masks.
+    """
+    def __init__(self, mask_future=False):
+        super().__init__()
+        self.mask_future = mask_future
+
+    def forward(self, query, key, value, mask=None):
+        """
+        Args:
+            query: (batch_size, seq_len_q, d_model)
+            key:   (batch_size, seq_len_k, d_model)
+            value: (batch_size, seq_len_v, d_model)
+            mask:  (batch_size, seq_len_k) - 1 for valid, 0 for padded
+            
+        Returns:
+            output: (batch_size, seq_len_q, d_model)
+        """
+        d_k = query.size(-1)
+        # 1. Matmul Q and K^T -> (batch_size, seq_len_q, seq_len_k)
+        scores = torch.matmul(query, key.transpose(-2, -1)) / math.sqrt(d_k)
+        
+        # 2. Apply Padding Mask
+        if mask is not None:
+             # mask shape: (batch_size, seq_len_k)
+             # unsqueeze to (batch_size, 1, seq_len_k) to broadcast over seq_len_q
+             mask_expanded = mask.unsqueeze(1)
+             scores = scores.masked_fill(mask_expanded == 0, -1e9)
+
+        # 3. Apply Future (Causal) Mask
+        if self.mask_future:
+            seq_len_q = query.size(1)
+            seq_len_k = key.size(1)
+            # Create a lower triangular matrix: 1s where we can attend, 0s where we cannot (future)
+            # (seq_len_q, seq_len_k)
+            causal_mask = torch.tril(torch.ones((seq_len_q, seq_len_k), device=scores.device)).bool()
+            
+            # Broadcast to batch size (1, seq_len_q, seq_len_k)
+            # We want to mask places where causal_mask is 0 (False)
+            scores = scores.masked_fill(causal_mask.unsqueeze(0) == 0, -1e9)
+        
+        # 4. Softmax
+        attn_probs = torch.softmax(scores, dim=-1)
+        
+        # 5. Matmul with Values
+        output = torch.matmul(attn_probs, value)
+        return output
+
 class MultiHeadAttention(nn.Module):
     """
     Multi-Head Attention block as described in "Attention Is All You Need".
