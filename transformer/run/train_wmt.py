@@ -71,14 +71,18 @@ def main():
         print(f"Error loading WMT17: {e}")
         return
 
-    # WMT17 is huge (millions). Let's take a reasonable subset for this 'big run' to ensure it finishes in finite time.
-    # Or use the full train set if you are brave. Let's limit to 1M examples for demonstration of a 'big run'.
-    train_data_raw = dataset['train'].select(range(1_000_000)) # Select first 1M
+    # WMT17 is huge (millions). User requested the FULL dataset.
+    # WMT17 'de-en' has train, validation, and test splits.
+    train_data = dataset['train']
     
-    # Split
-    split = train_data_raw.train_test_split(test_size=0.01, seed=42) # 1% val is enough for 1M
-    train_data = split['train']
-    val_data = split['test']
+    if 'validation' in dataset:
+        val_data = dataset['validation']
+    else:
+        # Fallback if no validation split
+        print("No validation split found, splitting train...")
+        split = train_data.train_test_split(test_size=0.01, seed=42)
+        train_data = split['train']
+        val_data = split['test']
     
     print(f"Training samples: {len(train_data)}")
     print(f"Validation samples: {len(val_data)}")
@@ -145,7 +149,21 @@ def main():
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE, betas=(0.9, 0.98), eps=1e-9)
     criterion = nn.CrossEntropyLoss(ignore_index=tokenizer.pad_token_id)
     
-    scaler = torch.cuda.amp.GradScaler(enabled=MIXED_PRECISION)
+    # Determine Mixed Precision settings
+    amp_dtype = torch.float16
+    use_scaler = False
+    
+    if MIXED_PRECISION:
+        if torch.cuda.is_bf16_supported():
+            print("BFloat16 supported. Using BFloat16 (no scaler needed) for stability.")
+            amp_dtype = torch.bfloat16
+            use_scaler = False
+        else:
+            print("Using Float16 with GradScaler.")
+            amp_dtype = torch.float16
+            use_scaler = True
+
+    scaler = torch.cuda.amp.GradScaler(enabled=use_scaler)
 
     # 7. Training Loop
     print("Starting training...")
@@ -168,15 +186,22 @@ def main():
 
             optimizer.zero_grad()
             
-            with torch.cuda.amp.autocast(enabled=MIXED_PRECISION):
+            with torch.cuda.amp.autocast(enabled=MIXED_PRECISION, dtype=amp_dtype):
                 output = model(encoder_input, decoder_input, src_mask, tgt_mask)
                 output = output.view(-1, output.shape[-1])
                 label = label.view(-1)
                 loss = criterion(output, label)
 
-            scaler.scale(loss).backward()
-            scaler.step(optimizer)
-            scaler.update()
+            if use_scaler:
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                optimizer.step()
             
             # Logging
             loss_val = loss.item()
@@ -200,7 +225,7 @@ def main():
                 src_mask = batch['src_mask'].to(DEVICE)
                 tgt_mask = batch['tgt_mask'].to(DEVICE)
                 
-                with torch.cuda.amp.autocast(enabled=MIXED_PRECISION):
+                with torch.cuda.amp.autocast(enabled=MIXED_PRECISION, dtype=amp_dtype):
                     output = model(encoder_input, decoder_input, src_mask, tgt_mask)
                     output = output.view(-1, output.shape[-1])
                     label = label.view(-1)
