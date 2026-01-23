@@ -1,98 +1,63 @@
-import re
 import torch
 from torch.utils.data import Dataset
-from datasets import load_dataset
 
 class TranslationDataset(Dataset):
-    def __init__(self, split='train', max_length=64, tokenizer=None):
-        # We load a small slice or the full dataset depending on needs via load_dataset streaming or slices
-        # For simplicity in this practical, let's assume we load the dataset via the clean function logic externally
-        # or we implement usage of huggingface dataset here.
-        pass
-
-# Cleaning Logic
-WHITELIST = set("abcdefghijklmnopqrstuvwxyz ÄÖÜäöüß ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?()[]{}:;-&$@#%£€/\|_+*¥")
-
-def clean_text(text):
-    # Remove HTML
-    text = re.sub(r'<.*?>', '', text)
-    # Remove URL
-    text = re.sub(r'http\S+', '', text)
-    # Filter characters
-    return "".join(filter(lambda x: x in WHITELIST, text))
-
-def filter_row(ex):
-    src = ex['de'].strip()
-    tgt = ex['en'].strip()
-    
-    # Empty check
-    if not src or not tgt:
-        return False
-
-    src_words = src.split()
-    tgt_words = tgt.split()
-    
-    len_src = len(src_words)
-    len_tgt = len(tgt_words)
-    
-    # Length Check
-    if not (5 <= len_src <= 64): return False
-    if not (5 <= len_tgt <= 64): return False
-    
-    # Ratio Check
-    if len_tgt == 0: return False
-    ratio = len_src / len_tgt
-    if ratio > 1.5 or ratio < (1/1.5): return False
-    
-    # Unknown tokens check (simple heuristic, maybe skip for now as we don't have vocab yet)
-    
-    return True
-
-def load_and_clean_dataset(n_samples=None):
-    # Load dataset
-    ds = load_dataset("wmt17", "de-en", split='train', streaming=True)
-    
-    cleaned_data = []
-    
-    # Iterate and clean (taking n_samples)
-    count = 0
-    for ex in ds:
-        # Extract pairs
-        pair = ex['translation']
-        de = clean_text(pair['de'])
-        en = clean_text(pair['en'])
-        
-        row = {'de': de, 'en': en}
-        
-        if filter_row(row):
-            cleaned_data.append(row)
-            count += 1
-            if n_samples is not None and count >= n_samples:
-                break
-                
-    return cleaned_data
-
-class TransformerDataset(Dataset):
-    def __init__(self, data, tokenizer):
-        self.data = data
+    def __init__(self, dataset, tokenizer, max_seq_length=50):
+        """
+        dataset: list of tuples (src_text, tgt_text)
+        tokenizer: logic to encode text
+        """
+        self.dataset = dataset
         self.tokenizer = tokenizer
+        self.max_seq_length = max_seq_length
         
+        # Ensure special tokens exist or we use defaults 
+        # For GPT2Tokenizer
+        if self.tokenizer.pad_token is None:
+             self.tokenizer.add_special_tokens({'pad_token': '[PAD]'})
+             
+        # We need check if BOS/EOS exist.
+        if self.tokenizer.bos_token is None:
+            self.tokenizer.add_special_tokens({'bos_token': '[BOS]'})
+        if self.tokenizer.eos_token is None:
+            self.tokenizer.add_special_tokens({'eos_token': '[EOS]'})
+            
     def __len__(self):
-        return len(self.data)
-        
+        return len(self.dataset)
+
     def __getitem__(self, idx):
-        pair = self.data[idx]
+        src_text, tgt_text = self.dataset[idx]
+
+        bos_token_id = self.tokenizer.bos_token_id
+        eos_token_id = self.tokenizer.eos_token_id
+        pad_token_id = self.tokenizer.pad_token_id
         
-        # Tokenize (using GPT2Tokenizer logic, it usually handles padding optionally, but we might do it manually or via collate)
-        # We need to add BOS and EOS. GPT2Tokenizer usually doesn't have them by default unless added.
+        # Encode source
+        # We handle tokenization manually to ensure correct special token placement for Transformer
+        src_ids = self.tokenizer.encode(src_text, add_special_tokens=False)
+        src_ids = src_ids[:self.max_seq_length - 2]
+        src_ids = [bos_token_id] + src_ids + [eos_token_id]
         
-        # This part depends on how we set up the tokenizer (Ex 2).
-        # Assuming tokenizer has .encode() that returns ids.
+        n_pad_src = self.max_seq_length - len(src_ids)
+        src_ids = src_ids + [pad_token_id] * n_pad_src
         
-        src_ids = self.tokenizer.encode(pair['de'])
-        tgt_ids = self.tokenizer.encode(pair['en'])
+        # Encode Target
+        tgt_ids_raw = self.tokenizer.encode(tgt_text, add_special_tokens=False)
+        tgt_ids_raw = tgt_ids_raw[:self.max_seq_length - 1]
+        
+        # Decoder Input: [BOS] target
+        decoder_input_ids = [bos_token_id] + tgt_ids_raw
+        n_pad_dec = self.max_seq_length - len(decoder_input_ids)
+        decoder_input_ids = decoder_input_ids + [pad_token_id] * n_pad_dec
+        
+        # Label: target [EOS]
+        label_ids = tgt_ids_raw + [eos_token_id]
+        label_ids = label_ids + [pad_token_id] * n_pad_dec
         
         return {
-            'src': torch.tensor(src_ids),
-            'tgt': torch.tensor(tgt_ids)
+            "encoder_input": torch.tensor(src_ids, dtype=torch.long),
+            "decoder_input": torch.tensor(decoder_input_ids, dtype=torch.long),
+            "label": torch.tensor(label_ids, dtype=torch.long),
+            "src_mask": (torch.tensor(src_ids) != pad_token_id).unsqueeze(0).unsqueeze(0),
+            "tgt_mask": (torch.tensor(decoder_input_ids) != pad_token_id).unsqueeze(0).unsqueeze(0)
         }
