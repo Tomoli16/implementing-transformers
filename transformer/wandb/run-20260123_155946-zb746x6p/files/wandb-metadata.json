@@ -1,0 +1,44 @@
+{
+  "os": "Linux-5.14.0-570.49.1.el9_6.x86_64-x86_64-with-glibc2.34",
+  "python": "CPython 3.11.5",
+  "startedAt": "2026-01-23T14:59:46.820852Z",
+  "program": "/home/h9/tosa098h/implementing-transformers/transformer/run/train_wmt.py",
+  "codePath": "transformer/run/train_wmt.py",
+  "codePathLocal": "run/train_wmt.py",
+  "git": {
+    "remote": "git@git.hhu.de:cer48lot/implementing-transformers.git",
+    "commit": "b477be1838ced46e5565ec6e07fa2575793b903b"
+  },
+  "email": "tomsanchez@gmx.de",
+  "root": "/home/h9/tosa098h/implementing-transformers/transformer",
+  "host": "c9",
+  "executable": "/home/tosa098h/.cache/pypoetry/virtualenvs/transformer-Ai9F-YNc-py3.11/bin/python",
+  "cpu_count": 64,
+  "cpu_count_logical": 64,
+  "gpu": "NVIDIA H100",
+  "gpu_count": 1,
+  "disk": {
+    "/": {
+      "total": "42882564096",
+      "used": "39699943424"
+    }
+  },
+  "memory": {
+    "total": "810834935808"
+  },
+  "gpu_nvidia": [
+    {
+      "name": "NVIDIA H100",
+      "memoryTotal": "100485038080",
+      "cudaCores": 16896,
+      "architecture": "Hopper",
+      "uuid": "GPU-78e26c55-11f6-2bb8-e823-15ab34418a0b"
+    }
+  ],
+  "cudaVersion": "13.0",
+  "slurm": {
+    "hint": "nomultithread",
+    "job_id": "2589234"
+  },
+  "writerId": "5so57xqhnesde2pigeyr8n3khqixlnue"
+}

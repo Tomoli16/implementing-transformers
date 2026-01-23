@@ -1,0 +1,223 @@
+import sys
+import os
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader
+from datasets import load_dataset
+from tqdm import tqdm
+import warnings
+import wandb
+
+# Add project root to path
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+
+from transformer.modelling.transformer import Transformer
+from transformer.text.transformer_tokenizer import TokenizerTrainer
+from transformer.dataset import TranslationDataset
+
+# Suppress warnings
+warnings.filterwarnings("ignore")
+
+# Configuration
+PROJECT_NAME = "transformer-wmt17"
+RUN_NAME = "wmt17-h100-run"
+BATCH_SIZE = 64 # Smaller batch size for WMT17 due to larger seq len potentially, but H100 can handle more. Let's try 64.
+EPOCHS = 5 # WMT is huge, 5 epochs is A LOT.
+LEARNING_RATE = 0.0001
+MAX_SEQ_LENGTH = 100 # WMT sentences can be long
+VOCAB_SIZE = 32000
+D_MODEL = 512
+N_HEADS = 8
+NUM_ENCODER_LAYERS = 6
+NUM_DECODER_LAYERS = 6
+DIM_FEEDFORWARD = 2048
+DROPOUT = 0.1
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+MIXED_PRECISION = True if DEVICE == "cuda" else False
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+def main():
+    # 1. Initialize WandB
+    wandb.init(project=PROJECT_NAME, name=RUN_NAME, config={
+        "batch_size": BATCH_SIZE,
+        "epochs": EPOCHS,
+        "learning_rate": LEARNING_RATE,
+        "max_seq_length": MAX_SEQ_LENGTH,
+        "vocab_size": VOCAB_SIZE,
+        "d_model": D_MODEL,
+        "n_heads": N_HEADS,
+        "num_encoder_layers": NUM_ENCODER_LAYERS,
+        "num_decoder_layers": NUM_DECODER_LAYERS,
+        "dim_feedforward": DIM_FEEDFORWARD,
+        "dropout": DROPOUT,
+        "device": DEVICE,
+        "mixed_precision": MIXED_PRECISION
+    })
+
+    print(f"Using device: {DEVICE}")
+    print(f"Mixed Precision: {MIXED_PRECISION}")
+
+    # 2. Load Data (WMT17 de-en)
+    # WMT17 is a large dataset. We will use a streaming approach or load a subset if it's too huge for disk space.
+    # But since we have an H100 machine, let's try to load it. 
+    # 'wmt14' is classic, 'wmt17' also exists. Huggingface dataset name is 'wmt17', subset 'de-en'.
+    print("Loading WMT17 dataset...")
+    try:
+        dataset = load_dataset("wmt17", "de-en", trust_remote_code=True)
+    except Exception as e:
+        print(f"Error loading WMT17: {e}")
+        return
+
+    # WMT17 is huge (millions). Let's take a reasonable subset for this 'big run' to ensure it finishes in finite time.
+    # Or use the full train set if you are brave. Let's limit to 1M examples for demonstration of a 'big run'.
+    train_data_raw = dataset['train'].select(range(1_000_000)) # Select first 1M
+    
+    # Split
+    split = train_data_raw.train_test_split(test_size=0.01, seed=42) # 1% val is enough for 1M
+    train_data = split['train']
+    val_data = split['test']
+    
+    print(f"Training samples: {len(train_data)}")
+    print(f"Validation samples: {len(val_data)}")
+
+    # 3. Train Tokenizer
+    # For WMT, we should train a robust BPE.
+    print("Preparing tokenizer...")
+    trainer = TokenizerTrainer(vocab_size=VOCAB_SIZE)
+    
+    # Define an iterator that yields texts from the dataset
+    def corpus_iterator():
+        # Iterate in chunks to avoid loading everything into RAM if possible
+        batch_size = 10000
+        for i in range(0, len(train_data), batch_size):
+            batch = train_data[i : i + batch_size]
+            for translation in batch["translation"]:
+                yield translation["de"] # Source
+                yield translation["en"] # Target
+
+    # Save tokenizer to a specific WMT path
+    tokenizer_path = os.path.join(os.path.dirname(__file__), "../../tokenizer_data_wmt17")
+    tokenizer = trainer.train_and_get_tokenizer(corpus_iterator(), save_path=tokenizer_path)
+    
+    # 4. Create Datasets and Dataloaders
+    print("Creating datasets...")
+    def process_data(data):
+        # Data is already in memory or accessible via HF dataset object
+        # We need to extract the raw strings for our custom Dataset class
+        # Ideally, our Dataset class should handle HF dataset objects directly to save memory.
+        # But our TranslationDataset expects a list of tuples.
+        # For 1M examples, a list of tuples is fine ~ 200MB RAM.
+        raw_list = []
+        for item in data: # Iterating HF dataset
+            trans = item['translation']
+            raw_list.append((trans['de'], trans['en'])) # Source: DE, Target: EN
+        return raw_list
+
+    # Note: process_data iterates the whole dataset. This might take a moment.
+    train_ds = TranslationDataset(process_data(train_data), tokenizer, max_seq_length=MAX_SEQ_LENGTH)
+    val_ds = TranslationDataset(process_data(val_data), tokenizer, max_seq_length=MAX_SEQ_LENGTH)
+
+    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=8, pin_memory=True)
+    val_loader = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=8, pin_memory=True)
+
+    # 5. Initialize Model
+    print("Initializing model...")
+    model = Transformer(
+        vocab_size=len(tokenizer),
+        d_model=D_MODEL,
+        n_heads=N_HEADS,
+        num_encoder_layers=NUM_ENCODER_LAYERS,
+        num_decoder_layers=NUM_DECODER_LAYERS,
+        dim_feedforward=DIM_FEEDFORWARD,
+        dropout=DROPOUT,
+        max_len=MAX_SEQ_LENGTH
+    )
+    model.to(DEVICE)
+    
+    n_params = count_parameters(model)
+    print(f"Model Size: {n_params} parameters")
+    wandb.log({"model_parameters": n_params})
+
+    # 6. Optimizer and Loss
+    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE, betas=(0.9, 0.98), eps=1e-9)
+    criterion = nn.CrossEntropyLoss(ignore_index=tokenizer.pad_token_id)
+    
+    scaler = torch.cuda.amp.GradScaler(enabled=MIXED_PRECISION)
+
+    # 7. Training Loop
+    print("Starting training...")
+    weights_dir = os.path.join(os.path.dirname(__file__), "../../weights_wmt17")
+    os.makedirs(weights_dir, exist_ok=True)
+
+    global_step = 0
+    
+    for epoch in range(EPOCHS):
+        model.train()
+        total_loss = 0
+        progress_bar = tqdm(train_loader, desc=f"Epoch {epoch+1}/{EPOCHS}")
+        
+        for batch in progress_bar:
+            encoder_input = batch['encoder_input'].to(DEVICE)
+            decoder_input = batch['decoder_input'].to(DEVICE)
+            label = batch['label'].to(DEVICE)
+            src_mask = batch['src_mask'].to(DEVICE)
+            tgt_mask = batch['tgt_mask'].to(DEVICE)
+
+            optimizer.zero_grad()
+            
+            with torch.cuda.amp.autocast(enabled=MIXED_PRECISION):
+                output = model(encoder_input, decoder_input, src_mask, tgt_mask)
+                output = output.view(-1, output.shape[-1])
+                label = label.view(-1)
+                loss = criterion(output, label)
+
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
+            
+            # Logging
+            loss_val = loss.item()
+            total_loss += loss_val
+            progress_bar.set_postfix(loss=loss_val)
+            wandb.log({"train_loss": loss_val, "epoch": epoch + 1}, step=global_step)
+            global_step += 1
+
+        avg_loss = total_loss / len(train_loader)
+        print(f"Epoch {epoch+1} Training Loss: {avg_loss:.4f}")
+        wandb.log({"epoch_train_loss": avg_loss, "epoch": epoch + 1})
+        
+        # Validation
+        model.eval()
+        val_loss = 0
+        with torch.no_grad():
+            for batch in tqdm(val_loader, desc="Validation"):
+                encoder_input = batch['encoder_input'].to(DEVICE)
+                decoder_input = batch['decoder_input'].to(DEVICE)
+                label = batch['label'].to(DEVICE)
+                src_mask = batch['src_mask'].to(DEVICE)
+                tgt_mask = batch['tgt_mask'].to(DEVICE)
+                
+                with torch.cuda.amp.autocast(enabled=MIXED_PRECISION):
+                    output = model(encoder_input, decoder_input, src_mask, tgt_mask)
+                    output = output.view(-1, output.shape[-1])
+                    label = label.view(-1)
+                    loss = criterion(output, label)
+                
+                val_loss += loss.item()
+        
+        avg_val_loss = val_loss / len(val_loader)
+        print(f"Epoch {epoch+1} Validation Loss: {avg_val_loss:.4f}")
+        wandb.log({"val_loss": avg_val_loss, "epoch": epoch + 1})
+        
+        # Save checkpoint
+        save_path = os.path.join(weights_dir, f"wmt17_epoch_{epoch+1}.pt")
+        torch.save(model.state_dict(), save_path)
+        print(f"Saved checkpoint to {save_path}")
+
+    wandb.finish()
+
+if __name__ == "__main__":
+    main()
