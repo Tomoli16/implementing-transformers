@@ -153,3 +153,5 @@ weights/
 transformer/training.log
 tokenizer_data/
 
+wandb/
+
