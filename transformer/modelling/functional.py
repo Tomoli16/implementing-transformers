@@ -1,7 +1,7 @@
 import torch.nn as nn
-from modelling.attention import MultiHeadAttention
-from modelling.feedforward import PositionWiseFeedForward
-from modelling.layer_norm import LayerNorm
+from .attention import MultiHeadAttention
+from .feedforward import PositionWiseFeedForward
+from .layer_norm import LayerNorm
 
 class BaseTransformerLayer(nn.Module):
     def __init__(self, input_dim: int, num_heads: int, feature_dim: int, dropout: float = 0.1):

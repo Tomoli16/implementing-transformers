@@ -1,9 +1,9 @@
 import torch
 import torch.nn as nn
 
-from modelling.embedding import Embeddings
-from modelling.positional_encoding import PositionalEncoding
-from modelling.functional import BaseTransformerLayer, TransformerDecoderLayer
+from .embedding import Embeddings
+from .positional_encoding import PositionalEncoding
+from .functional import BaseTransformerLayer, TransformerDecoderLayer
 
 class Transformer(nn.Module):
     def __init__(
