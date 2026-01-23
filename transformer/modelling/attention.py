@@ -92,14 +92,16 @@ class MultiHeadAttention(nn.Module):
              if mask.dim() == 2:
                 mask = mask.unsqueeze(1).unsqueeze(2)
              
-             attn_scores = attn_scores.masked_fill(mask == 0, -1e9)
+             # Use -1e4 instead of -1e9 to prevent overflow in FP16 (min value is -65504)
+             attn_scores = attn_scores.masked_fill(mask == 0, -1e4)
         
         # 3. Apply Future (Causal) Mask
         if self.mask_future:
             seq_len_q = Q.size(-2)
             seq_len_k = K.size(-2)
             causal_mask = torch.tril(torch.ones((seq_len_q, seq_len_k), device=attn_scores.device)).bool()
-            attn_scores = attn_scores.masked_fill(causal_mask == 0, -1e9)
+            # Use -1e4 instead of -1e9 for FP16 stability
+            attn_scores = attn_scores.masked_fill(causal_mask == 0, -1e4)
         
         # 4. Softmax
         attn_probs = torch.softmax(attn_scores, dim=-1)

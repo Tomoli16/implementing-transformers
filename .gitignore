@@ -146,3 +146,10 @@ cython_debug/
 
 # OS specific files
 .DS_Store
+
+# Custom Project Ignores
+weights/
+*.pt
+transformer/training.log
+tokenizer_data/
+
