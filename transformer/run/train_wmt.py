@@ -10,6 +10,7 @@ from tqdm import tqdm
 import warnings
 import wandb
 import sacrebleu
+import yaml
 
 # Add project root to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
@@ -21,50 +22,66 @@ from transformer.dataset import TranslationDataset
 # Suppress warnings
 warnings.filterwarnings("ignore")
 
-# Configuration
-PROJECT_NAME = "transformer-wmt17"
-RUN_NAME = "wmt17-h100-run"
-BATCH_SIZE = 64 # Smaller batch size for WMT17 due to larger seq len potentially, but H100 can handle more. Let's try 64.
-EPOCHS = 5 # WMT is huge, 5 epochs is A LOT.
-LEARNING_RATE = 0.0001
-MAX_SEQ_LENGTH = 100 # WMT sentences can be long
-VOCAB_SIZE = 32000
-D_MODEL = 512
-N_HEADS = 8
-NUM_ENCODER_LAYERS = 6
-NUM_DECODER_LAYERS = 6
-DIM_FEEDFORWARD = 2048
-DROPOUT = 0.1
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-MIXED_PRECISION = True if DEVICE == "cuda" else False
-
 def count_parameters(model):
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
 
+def load_config(config_path):
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=str, default="transformer/configs/wmt17.yaml", help="Path to YAML config file")
     parser.add_argument("--resume_from", type=str, default=None, help="Path to checkpoint to resume from")
-    parser.add_argument("--start_epoch", type=int, default=0, help="Epoch to start from (0-based index)")
+    parser.add_argument("--start_epoch", type=int, default=None, help="Epoch to start from (0-based index)")
     args = parser.parse_args()
 
+    # Load Config
+    if not os.path.exists(args.config):
+        # Fallback to try relative path if running from root
+        potential_path = os.path.join(os.getcwd(), args.config)
+        if os.path.exists(potential_path):
+             args.config = potential_path
+        else:
+             print(f"Config file not found: {args.config}")
+             return
+
+    config = load_config(args.config)
+    
+    # Overrides
+    if args.resume_from:
+        config['resume_from'] = args.resume_from
+    else:
+        args.resume_from = config.get('resume_from', None)
+
+    if args.start_epoch is not None:
+        config['start_epoch'] = args.start_epoch
+    else:
+        args.start_epoch = config.get('start_epoch', 0)
+
+    DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+    MIXED_PRECISION = config.get("mixed_precision", False) and (DEVICE == "cuda")
+
+    # Extract Config
+    PROJECT_NAME = config["project_name"]
+    RUN_NAME = config["run_name"]
+    BATCH_SIZE = config["batch_size"]
+    EPOCHS = config["epochs"]
+    LEARNING_RATE = config["learning_rate"]
+    MAX_SEQ_LENGTH = config["max_seq_length"]
+    VOCAB_SIZE = config["vocab_size"]
+    D_MODEL = config["d_model"]
+    N_HEADS = config["n_heads"]
+    NUM_ENCODER_LAYERS = config["num_encoder_layers"]
+    NUM_DECODER_LAYERS = config["num_decoder_layers"]
+    DIM_FEEDFORWARD = config["dim_feedforward"]
+    DROPOUT = config["dropout"]
+    DATASET_NAME = config.get("dataset_name", "wmt17")
+    DATASET_CONFIG = config.get("dataset_config", "de-en")
+
+
     # 1. Initialize WandB
-    wandb.init(project=PROJECT_NAME, name=RUN_NAME, config={
-        "batch_size": BATCH_SIZE,
-        "epochs": EPOCHS,
-        "learning_rate": LEARNING_RATE,
-        "max_seq_length": MAX_SEQ_LENGTH,
-        "vocab_size": VOCAB_SIZE,
-        "d_model": D_MODEL,
-        "n_heads": N_HEADS,
-        "num_encoder_layers": NUM_ENCODER_LAYERS,
-        "num_decoder_layers": NUM_DECODER_LAYERS,
-        "dim_feedforward": DIM_FEEDFORWARD,
-        "dropout": DROPOUT,
-        "device": DEVICE,
-        "mixed_precision": MIXED_PRECISION,
-        "resume_from": args.resume_from,
-        "start_epoch": args.start_epoch
-    })
+    wandb.init(project=PROJECT_NAME, name=RUN_NAME, config=config)
 
     print(f"Using device: {DEVICE}")
     print(f"Mixed Precision: {MIXED_PRECISION}")
@@ -73,11 +90,11 @@ def main():
     # WMT17 is a large dataset. We will use a streaming approach or load a subset if it's too huge for disk space.
     # But since we have an H100 machine, let's try to load it. 
     # 'wmt14' is classic, 'wmt17' also exists. Huggingface dataset name is 'wmt17', subset 'de-en'.
-    print("Loading WMT17 dataset...")
+    print(f"Loading {DATASET_NAME} dataset...")
     try:
-        dataset = load_dataset("wmt17", "de-en", trust_remote_code=True)
+        dataset = load_dataset(DATASET_NAME, DATASET_CONFIG, trust_remote_code=True)
     except Exception as e:
-        print(f"Error loading WMT17: {e}")
+        print(f"Error loading {DATASET_NAME}: {e}")
         return
 
     # WMT17 is huge (millions). User requested the FULL dataset.
@@ -89,7 +106,7 @@ def main():
     else:
         # Fallback if no validation split
         print("No validation split found, splitting train...")
-        split = train_data.train_test_split(test_size=0.01, seed=42)
+        split = train_data.train_test_split(test_size=config.get("val_split_size", 0.01), seed=42)
         train_data = split['train']
         val_data = split['test']
     
