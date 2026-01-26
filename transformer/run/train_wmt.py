@@ -114,8 +114,15 @@ def main():
     # But since we have an H100 machine, let's try to load it. 
     # 'wmt14' is classic, 'wmt17' also exists. Huggingface dataset name is 'wmt17', subset 'de-en'.
     print(f"Loading {DATASET_NAME} dataset...")
+    
+    # Use workspace cache for large datasets
+    WORKSPACE_DIR = "/data/cat/ws/tosa098h-transformer-ws"
+    CACHE_DIR = os.path.join(WORKSPACE_DIR, "cache_huggingface")
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    print(f"Using cache directory: {CACHE_DIR}")
+
     try:
-        dataset = load_dataset(DATASET_NAME, DATASET_CONFIG, trust_remote_code=True)
+        dataset = load_dataset(DATASET_NAME, DATASET_CONFIG, trust_remote_code=True, cache_dir=CACHE_DIR)
     except Exception as e:
         print(f"Error loading {DATASET_NAME}: {e}")
         return
@@ -233,8 +240,14 @@ def main():
 
     # 7. Training Loop
     print("Starting training...")
-    weights_dir = os.path.join(os.path.dirname(__file__), "../../weights_wmt17")
+    # Use workspace directory for checkpoints
+    WORKSPACE_DIR = "/data/cat/ws/tosa098h-transformer-ws"
+    weights_dir = os.path.join(WORKSPACE_DIR, "weights_wmt17")
     os.makedirs(weights_dir, exist_ok=True)
+    
+    # Also save tokenizer data there if needed, but weights are most important
+    # For now ensuring weights are in the persistent workspace
+    print(f"Saving checkpoints to {weights_dir}")
 
     global_step = args.start_epoch * len(train_loader)
 
@@ -363,6 +376,12 @@ def main():
             # BLEU Validation every 20k steps
             if global_step > 0 and global_step % 20000 == 0:
                 run_bleu_eval(global_step)
+
+            # Save checkpoint every 50k steps
+            if global_step > 0 and global_step % 50000 == 0:
+                save_path = os.path.join(weights_dir, f"wmt17_step_{global_step}.pt")
+                torch.save(model.state_dict(), save_path)
+                print(f"Saved checkpoint to {save_path}")
 
         avg_loss = total_loss / len(train_loader)
         print(f"Epoch {epoch+1} Training Loss: {avg_loss:.4f}")
