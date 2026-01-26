@@ -11,6 +11,8 @@ import warnings
 import wandb
 import sacrebleu
 import yaml
+from tabulate import tabulate
+import time
 
 # Add project root to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
@@ -250,7 +252,8 @@ def main():
     print(f"Saving checkpoints to {weights_dir}")
 
     global_step = args.start_epoch * len(train_loader)
-
+    
+    # Validation helper with return value
     def run_validation(current_epoch, step):
         model.eval()
         val_loss = 0
@@ -274,7 +277,34 @@ def main():
         print(f"Validation Loss: {avg_val_loss:.4f}")
         wandb.log({"val_loss": avg_val_loss, "epoch": current_epoch + 1}, step=step)
         model.train()
+        return avg_val_loss
+    
+    # BLEU helper with return value
+    def run_bleu_eval(step):
+        # We assume val_bleu_subset is available in scope
+        if not val_bleu_subset:
+            return 0.0
 
+        print(f"Running BLEU validation at step {step}...")
+        model.eval()
+        refs = []
+        hyps = []
+        
+        for item in tqdm(val_bleu_subset, desc="BLEU Eval", leave=False):
+            # item is tuple (src, tgt) from process_data
+            src, tgt = item
+            hyp = translate_single_sentence(src)
+            refs.append(tgt)
+            hyps.append(hyp)
+        
+        # sacrebleu expects refs as list of list of refs (column-wise)
+        bleu = sacrebleu.corpus_bleu(hyps, [refs])
+        
+        print(f"BLEU Score: {bleu.score:.2f}")
+        wandb.log({"bleu_score": bleu.score}, step=step)
+        model.train()
+        return bleu.score
+    
     def translate_single_sentence(text, max_len=100):
         model.eval()
         src_ids = tokenizer.encode(text, add_special_tokens=False)
@@ -305,12 +335,15 @@ def main():
         return tokenizer.decode(tokens)
 
     def run_bleu_eval(step):
+        # We assume val_bleu_subset is available in scope
+        if not val_bleu_subset:
+            return 0.0
+
         print(f"Running BLEU validation at step {step}...")
         model.eval()
         refs = []
         hyps = []
         
-        # We assume val_bleu_subset is available in scope
         for item in tqdm(val_bleu_subset, desc="BLEU Eval", leave=False):
             # item is tuple (src, tgt) from process_data
             src, tgt = item
@@ -324,6 +357,12 @@ def main():
         print(f"BLEU Score: {bleu.score:.2f}")
         wandb.log({"bleu_score": bleu.score}, step=step)
         model.train()
+        return bleu.score
+    
+    # Tracking variables
+    best_val_loss = float('inf')
+    best_bleu_score = 0.0
+    start_time = time.time()
     
     for epoch in range(args.start_epoch, EPOCHS):
         model.train()
@@ -371,11 +410,15 @@ def main():
 
             # Validate every 5k steps
             if global_step > 0 and global_step % 5000 == 0:
-                run_validation(epoch, global_step)
+                v_loss = run_validation(epoch, global_step)
+                if v_loss < best_val_loss:
+                    best_val_loss = v_loss
             
             # BLEU Validation every 20k steps
             if global_step > 0 and global_step % 20000 == 0:
-                run_bleu_eval(global_step)
+                bleu = run_bleu_eval(global_step)
+                if bleu > best_bleu_score:
+                    best_bleu_score = bleu
 
             # Save checkpoint every 50k steps
             if global_step > 0 and global_step % 50000 == 0:
@@ -388,12 +431,41 @@ def main():
         wandb.log({"epoch_train_loss": avg_loss, "epoch": epoch + 1})
         
         # Validation at end of epoch
-        run_validation(epoch, global_step)
+        v_loss = run_validation(epoch, global_step)
+        if v_loss < best_val_loss:
+            best_val_loss = v_loss
         
         # Save checkpoint
         save_path = os.path.join(weights_dir, f"wmt17_epoch_{epoch+1}.pt")
         torch.save(model.state_dict(), save_path)
         print(f"Saved checkpoint to {save_path}")
+
+    # End of Training Summary
+    total_time = time.time() - start_time
+    total_time_str = f"{int(total_time // 3600)}h {int((total_time % 3600) // 60)}m {int(total_time % 60)}s"
+    
+    # Final BLEU Check
+    final_bleu = run_bleu_eval(global_step)
+    if final_bleu > best_bleu_score:
+        best_bleu_score = final_bleu
+
+    summary_data = [
+        ["Total Training Time", total_time_str],
+        ["Best Validation Loss", f"{best_val_loss:.4f}"],
+        ["Best BLEU Score", f"{best_bleu_score:.2f}"],
+        ["Final Training Loss", f"{avg_loss:.4f}"], # avg_loss from last epoch
+        ["Global Steps", global_step]
+    ]
+
+    print("\n" + "="*50)
+    print("TRAINING SUMMARY")
+    print("="*50)
+    print(tabulate(summary_data, headers=["Metric", "Value"], tablefmt="pretty"))
+    print("="*50)
+    
+    # Log Summary to WandB as a custom Table
+    tbl = wandb.Table(data=summary_data, columns=["Metric", "Value"])
+    wandb.log({"training_summary": tbl})
 
     wandb.finish()
 
