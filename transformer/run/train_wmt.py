@@ -9,6 +9,7 @@ from datasets import load_dataset
 from tqdm import tqdm
 import warnings
 import wandb
+import sacrebleu
 
 # Add project root to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
@@ -130,7 +131,11 @@ def main():
 
     # Note: process_data iterates the whole dataset. This might take a moment.
     train_ds = TranslationDataset(process_data(train_data), tokenizer, max_seq_length=MAX_SEQ_LENGTH)
-    val_ds = TranslationDataset(process_data(val_data), tokenizer, max_seq_length=MAX_SEQ_LENGTH)
+    val_raw_list = process_data(val_data)
+    val_ds = TranslationDataset(val_raw_list, tokenizer, max_seq_length=MAX_SEQ_LENGTH)
+
+    # Subset for fast BLEU validation (e.g. 100 samples)
+    val_bleu_subset = val_raw_list[:100]
 
     train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=8, pin_memory=True)
     val_loader = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=8, pin_memory=True)
@@ -207,6 +212,56 @@ def main():
         print(f"Validation Loss: {avg_val_loss:.4f}")
         wandb.log({"val_loss": avg_val_loss, "epoch": current_epoch + 1}, step=step)
         model.train()
+
+    def translate_single_sentence(text, max_len=100):
+        model.eval()
+        src_ids = tokenizer.encode(text, add_special_tokens=False)
+        src_ids = [tokenizer.bos_token_id] + src_ids + [tokenizer.eos_token_id]
+        src_tensor = torch.tensor(src_ids).unsqueeze(0).to(DEVICE)
+        src_mask = (src_tensor != tokenizer.pad_token_id).unsqueeze(1).unsqueeze(2) 
+        
+        with torch.no_grad():
+            memory = model.encode(src_tensor, src_mask)
+        
+        ys = torch.ones(1, 1).fill_(tokenizer.bos_token_id).type(torch.long).to(DEVICE)
+        
+        for i in range(max_len - 1):
+            sz = ys.size(1)
+            tgt_mask = torch.triu(torch.ones(sz, sz, device=DEVICE)).transpose(0, 1).type(torch.bool)
+            tgt_mask = tgt_mask.unsqueeze(0).unsqueeze(0)
+            
+            with torch.no_grad():
+                out = model.decode(ys, memory, src_mask=src_mask, tgt_mask=tgt_mask)
+                logits = model.projection(out[:, -1])
+            
+            next_word = logits.argmax(dim=1).item()
+            if next_word == tokenizer.eos_token_id:
+                break
+            ys = torch.cat([ys, torch.ones(1, 1).to(DEVICE).fill_(next_word).long()], dim=1)
+        
+        tokens = ys[0, 1:].tolist()
+        return tokenizer.decode(tokens)
+
+    def run_bleu_eval(step):
+        print(f"Running BLEU validation at step {step}...")
+        model.eval()
+        refs = []
+        hyps = []
+        
+        # We assume val_bleu_subset is available in scope
+        for item in tqdm(val_bleu_subset, desc="BLEU Eval", leave=False):
+            # item is tuple (src, tgt) from process_data
+            src, tgt = item
+            hyp = translate_single_sentence(src)
+            refs.append(tgt)
+            hyps.append(hyp)
+        
+        # sacrebleu expects refs as list of list of refs (column-wise)
+        bleu = sacrebleu.corpus_bleu(hyps, [refs])
+        
+        print(f"BLEU Score: {bleu.score:.2f}")
+        wandb.log({"bleu_score": bleu.score}, step=step)
+        model.train()
     
     for epoch in range(args.start_epoch, EPOCHS):
         model.train()
@@ -249,6 +304,10 @@ def main():
             # Validate every 5k steps
             if global_step > 0 and global_step % 5000 == 0:
                 run_validation(epoch, global_step)
+            
+            # BLEU Validation every 20k steps
+            if global_step > 0 and global_step % 20000 == 0:
+                run_bleu_eval(global_step)
 
         avg_loss = total_loss / len(train_loader)
         print(f"Epoch {epoch+1} Training Loss: {avg_loss:.4f}")
