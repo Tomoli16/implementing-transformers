@@ -17,3 +17,5 @@ dataset_config: "de-en"
 val_split_size: 0.01
 resume_from: null
 start_epoch: 0
+warmup_steps: 4000
+use_scheduler: true

@@ -18,6 +18,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 from transformer.modelling.transformer import Transformer
 from transformer.text.transformer_tokenizer import TokenizerTrainer
 from transformer.dataset import TranslationDataset
+from transformer.optimization import TransformerLRScheduler, build_optimizer
 
 # Suppress warnings
 warnings.filterwarnings("ignore")
@@ -78,6 +79,8 @@ def main():
     DROPOUT = config["dropout"]
     DATASET_NAME = config.get("dataset_name", "wmt17")
     DATASET_CONFIG = config.get("dataset_config", "de-en")
+    WARMUP_STEPS = config.get("warmup_steps", 4000)
+    USE_SCHEDULER = config.get("use_scheduler", False)
 
 
     # 1. Initialize WandB
@@ -180,9 +183,18 @@ def main():
     wandb.log({"model_parameters": n_params})
 
     # 6. Optimizer and Loss
-    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE, betas=(0.9, 0.98), eps=1e-9)
-    criterion = nn.CrossEntropyLoss(ignore_index=tokenizer.pad_token_id)
-    
+    if USE_SCHEDULER:
+        print(f"Using TransformerLRScheduler with {WARMUP_STEPS} warmup steps.")
+        # We start with lr=1.0 because the scheduler calculates the absolute LR value based on d_model
+        # build_optimizer uses AdamW
+        optimizer = build_optimizer(model, learning_rate=1.0, weight_decay=0.1) 
+        scheduler = TransformerLRScheduler(optimizer, d_model=D_MODEL, warmup_steps=WARMUP_STEPS)
+    else:
+        print(f"Using Fixed Learning Rate: {LEARNING_RATE}")
+        optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE, betas=(0.9, 0.98), eps=1e-9)
+        scheduler = None
+
+    criterion = nn.CrossEntropyLoss(ignore_index=tokenizer.pad_token_id)    
     # Determine Mixed Precision settings
     amp_dtype = torch.float16
     use_scaler = False
@@ -311,11 +323,17 @@ def main():
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 optimizer.step()
             
+            if scheduler:
+                scheduler.step()
+
             # Logging
             loss_val = loss.item()
             total_loss += loss_val
-            progress_bar.set_postfix(loss=loss_val)
-            wandb.log({"train_loss": loss_val, "epoch": epoch + 1}, step=global_step)
+            
+            current_lr = scheduler.get_last_lr()[0] if scheduler else LEARNING_RATE
+            
+            progress_bar.set_postfix(loss=loss_val, lr=current_lr)
+            wandb.log({"train_loss": loss_val, "epoch": epoch + 1, "lr": current_lr}, step=global_step)
             global_step += 1
 
             # Validate every 5k steps
