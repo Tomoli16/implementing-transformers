@@ -86,8 +86,28 @@ def main():
     # 1. Initialize WandB
     wandb.init(project=PROJECT_NAME, name=RUN_NAME, config=config)
 
-    print(f"Using device: {DEVICE}")
+    print("="*50)
+    print(f"Run: {RUN_NAME}")
+    print(f"Device: {DEVICE}")
     print(f"Mixed Precision: {MIXED_PRECISION}")
+    print(f"Dataset: {DATASET_NAME} ({DATASET_CONFIG})")
+    
+    if "data" in config:
+        print(f"Dataset Version: {config['data'].get('dataset_version', 'N/A')}")
+        print(f"Split Info: {config['data'].get('train_val_test_split', 'N/A')}")
+    
+    if "tokenizer" in config:
+        print(f"Tokenizer: {config['tokenizer'].get('type', 'BPE')} (Vocab: {config['tokenizer'].get('vocab_size')})")
+        print(f"Normalization: {config['tokenizer'].get('normalization', False)}")
+    
+    if "preprocessing" in config:
+        print(f"Max Seq Length: {config['preprocessing'].get('max_seq_length')}")
+        print(f"Min Seq Length: {config['preprocessing'].get('min_seq_length')}")
+        print(f"Filter Long Sentences: {config['preprocessing'].get('filter_long_sentences')}")
+    else:
+        print(f"Max Seq Length: {MAX_SEQ_LENGTH} (Truncated)")
+    
+    print("="*50)
 
     # 2. Load Data (WMT17 de-en)
     # WMT17 is a large dataset. We will use a streaming approach or load a subset if it's too huge for disk space.

@@ -12,10 +12,32 @@ num_decoder_layers: 6
 dim_feedforward: 2048
 dropout: 0.1
 mixed_precision: true
-dataset_name: "wmt17"
-dataset_config: "de-en"
-val_split_size: 0.01
+dataset_name: "wmt17" # Legacy/Flat
+dataset_config: "de-en" # Legacy/Flat
+val_split_size: 0.01 # Legacy/Flat
 resume_from: null
 start_epoch: 0
 warmup_steps: 4000
 use_scheduler: true
+
+# Detailed Configuration for documentation and reproducibility
+data:
+  dataset_version: "wmt17"
+  train_val_test_split: "train/validation/test" # WMT17 has these. Validation is usually 'validation' or 'dev'
+  
+tokenizer:
+  type: "BPE" # Byte-Pair Encoding
+  implementation: "huggingface/tokenizers"
+  vocab_size: 32000
+  normalization: false # Case sensitive (ByteLevel)
+  special_tokens:
+    bos: "[BOS]" 
+    eos: "[EOS]"
+    pad: "[PAD]"
+    unk: "[UNK]"
+
+preprocessing:
+  max_seq_length: 100 # Sentences longer than this are truncated (or filtered if implemented)
+  min_seq_length: 1
+  filter_long_sentences: false # If true, discard instead of truncate
+  normalization: "none"
