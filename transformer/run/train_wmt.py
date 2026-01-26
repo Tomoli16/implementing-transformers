@@ -37,6 +37,7 @@ def main():
     parser.add_argument("--config", type=str, default="transformer/configs/wmt17.yaml", help="Path to YAML config file")
     parser.add_argument("--resume_from", type=str, default=None, help="Path to checkpoint to resume from")
     parser.add_argument("--start_epoch", type=int, default=None, help="Epoch to start from (0-based index)")
+    parser.add_argument("--epochs", type=int, default=None, help="Total number of epochs to train")
     args = parser.parse_args()
 
     # Load Config
@@ -61,6 +62,9 @@ def main():
         config['start_epoch'] = args.start_epoch
     else:
         args.start_epoch = config.get('start_epoch', 0)
+
+    if args.epochs is not None:
+        config['epochs'] = args.epochs
 
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
     MIXED_PRECISION = config.get("mixed_precision", False) and (DEVICE == "cuda")
@@ -454,7 +458,7 @@ def main():
         ["Best Validation Loss", f"{best_val_loss:.4f}"],
         ["Best BLEU Score", f"{best_bleu_score:.2f}"],
         ["Final Training Loss", f"{avg_loss:.4f}"], # avg_loss from last epoch
-        ["Global Steps", global_step]
+        ["Global Steps", str(global_step)]
     ]
 
     print("\n" + "="*50)

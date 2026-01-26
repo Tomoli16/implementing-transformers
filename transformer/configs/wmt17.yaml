@@ -1,5 +1,6 @@
 project_name: "transformer-wmt17"
 run_name: "wmt17-h100-run"
+weights_dir: "/data/cat/ws/tosa098h-transformer-ws/weights_wmt17"
 batch_size: 64
 epochs: 5
 learning_rate: 0.0001
