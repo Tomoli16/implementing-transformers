@@ -183,6 +183,30 @@ def main():
     os.makedirs(weights_dir, exist_ok=True)
 
     global_step = args.start_epoch * len(train_loader)
+
+    def run_validation(current_epoch, step):
+        model.eval()
+        val_loss = 0
+        with torch.no_grad():
+            for batch in tqdm(val_loader, desc="Validation", leave=False):
+                encoder_input = batch['encoder_input'].to(DEVICE)
+                decoder_input = batch['decoder_input'].to(DEVICE)
+                label = batch['label'].to(DEVICE)
+                src_mask = batch['src_mask'].to(DEVICE)
+                tgt_mask = batch['tgt_mask'].to(DEVICE)
+                
+                with torch.cuda.amp.autocast(enabled=MIXED_PRECISION, dtype=amp_dtype):
+                    output = model(encoder_input, decoder_input, src_mask, tgt_mask)
+                    output = output.view(-1, output.shape[-1])
+                    label = label.view(-1)
+                    loss = criterion(output, label)
+                
+                val_loss += loss.item()
+        
+        avg_val_loss = val_loss / len(val_loader)
+        print(f"Validation Loss: {avg_val_loss:.4f}")
+        wandb.log({"val_loss": avg_val_loss, "epoch": current_epoch + 1}, step=step)
+        model.train()
     
     for epoch in range(args.start_epoch, EPOCHS):
         model.train()
@@ -222,32 +246,16 @@ def main():
             wandb.log({"train_loss": loss_val, "epoch": epoch + 1}, step=global_step)
             global_step += 1
 
+            # Validate every 5k steps
+            if global_step > 0 and global_step % 5000 == 0:
+                run_validation(epoch, global_step)
+
         avg_loss = total_loss / len(train_loader)
         print(f"Epoch {epoch+1} Training Loss: {avg_loss:.4f}")
         wandb.log({"epoch_train_loss": avg_loss, "epoch": epoch + 1})
         
-        # Validation
-        model.eval()
-        val_loss = 0
-        with torch.no_grad():
-            for batch in tqdm(val_loader, desc="Validation"):
-                encoder_input = batch['encoder_input'].to(DEVICE)
-                decoder_input = batch['decoder_input'].to(DEVICE)
-                label = batch['label'].to(DEVICE)
-                src_mask = batch['src_mask'].to(DEVICE)
-                tgt_mask = batch['tgt_mask'].to(DEVICE)
-                
-                with torch.cuda.amp.autocast(enabled=MIXED_PRECISION, dtype=amp_dtype):
-                    output = model(encoder_input, decoder_input, src_mask, tgt_mask)
-                    output = output.view(-1, output.shape[-1])
-                    label = label.view(-1)
-                    loss = criterion(output, label)
-                
-                val_loss += loss.item()
-        
-        avg_val_loss = val_loss / len(val_loader)
-        print(f"Epoch {epoch+1} Validation Loss: {avg_val_loss:.4f}")
-        wandb.log({"val_loss": avg_val_loss, "epoch": epoch + 1})
+        # Validation at end of epoch
+        run_validation(epoch, global_step)
         
         # Save checkpoint
         save_path = os.path.join(weights_dir, f"wmt17_epoch_{epoch+1}.pt")
