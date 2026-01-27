@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import math
+from .positional_encoding import RotaryEmbedding, apply_rotary_pos_emb
 
 class Attention(nn.Module):
     """
@@ -56,7 +57,7 @@ class MultiHeadAttention(nn.Module):
     """
     Multi-Head Attention block as described in "Attention Is All You Need".
     """
-    def __init__(self, d_model: int, num_heads: int, dropout: float = 0.0, mask_future: bool = False):
+    def __init__(self, d_model: int, num_heads: int, dropout: float = 0.0, mask_future: bool = False, use_rope: bool = False, max_len: int = 5000):
         super().__init__()
         assert d_model % num_heads == 0, "d_model must be divisible by num_heads"
         
@@ -64,6 +65,7 @@ class MultiHeadAttention(nn.Module):
         self.num_heads = num_heads
         self.d_k = d_model // num_heads
         self.mask_future = mask_future
+        self.use_rope = use_rope
         
         # Linear projections for Query, Key, and Value
         # Exercise says: "Hint: the projections do not have a bias component"
@@ -75,6 +77,9 @@ class MultiHeadAttention(nn.Module):
         self.output_transform = nn.Linear(d_model, d_model, bias=False)
         
         self.dropout = nn.Dropout(dropout)
+        
+        if self.use_rope:
+             self.rotary_emb = RotaryEmbedding(self.d_k, max_seq_len=max_len)
         
     def scaled_dot_product_attention(self, Q, K, V, mask=None):
         """
@@ -126,6 +131,13 @@ class MultiHeadAttention(nn.Module):
         K = K.view(batch_size, -1, self.num_heads, self.d_k).transpose(1, 2)
         V = V.view(batch_size, -1, self.num_heads, self.d_k).transpose(1, 2)
         
+        # Apply RoPE if enabled
+        if self.use_rope:
+             msg_seq_len = Q.shape[-2]
+             cos, sin = self.rotary_emb(Q, msg_seq_len)
+             # Move cos, sin to same device as Q, K if not already (register_buffer handles it usually)
+             Q, K = apply_rotary_pos_emb(Q, K, cos, sin)
+
         # 3. Scaled Dot-Product Attention
         output = self.scaled_dot_product_attention(Q, K, V, mask)
         

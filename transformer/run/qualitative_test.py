@@ -43,7 +43,8 @@ def load_model_and_tokenizer(config, checkpoint_path, device):
         num_decoder_layers=config["num_decoder_layers"],
         dim_feedforward=config["dim_feedforward"],
         dropout=config["dropout"],
-        max_len=config.get("max_seq_length", 100)
+        max_len=config.get("max_seq_length", 100),
+        positional_encoding_type=config.get("positional_encoding_type", "sinusoidal")
     )
     
     print(f"Loading checkpoint: {checkpoint_path}")

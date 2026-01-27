@@ -4,13 +4,13 @@ from .feedforward import PositionWiseFeedForward
 from .layer_norm import LayerNorm
 
 class BaseTransformerLayer(nn.Module):
-    def __init__(self, input_dim: int, num_heads: int, feature_dim: int, dropout: float = 0.1):
+    def __init__(self, input_dim: int, num_heads: int, feature_dim: int, dropout: float = 0.1, use_rope: bool = False, max_len: int = 5000):
         super().__init__()
         
         d_model = input_dim
         d_ff = feature_dim
         
-        self.self_attention = MultiHeadAttention(d_model, num_heads, dropout)
+        self.self_attention = MultiHeadAttention(d_model, num_heads, dropout, use_rope=use_rope, max_len=max_len)
         self.feature_transformation = PositionWiseFeedForward(d_model, d_ff)
         
         # Two LayerNorms
@@ -36,17 +36,18 @@ class BaseTransformerLayer(nn.Module):
         return x
 
 class TransformerDecoderLayer(nn.Module):
-    def __init__(self, input_dim: int, num_heads: int, feature_dim: int, dropout: float = 0.1):
+    def __init__(self, input_dim: int, num_heads: int, feature_dim: int, dropout: float = 0.1, use_rope: bool = False, max_len: int = 5000):
         super().__init__()
         
         d_model = input_dim
         d_ff = feature_dim
         
         # Self Attention with future masking = True
-        self.self_attention = MultiHeadAttention(d_model, num_heads, dropout, mask_future=True)
+        self.self_attention = MultiHeadAttention(d_model, num_heads, dropout, mask_future=True, use_rope=use_rope, max_len=max_len)
         
         # Encoder Attention (Cross Attention)
-        self.encoder_attention = MultiHeadAttention(d_model, num_heads, dropout, mask_future=False)
+        # RoPE is usually not applied in Cross Attention across different sequences (Src vs Tgt)
+        self.encoder_attention = MultiHeadAttention(d_model, num_heads, dropout, mask_future=False, use_rope=False, max_len=max_len)
         
         self.feature_transformation = PositionWiseFeedForward(d_model, d_ff)
         

@@ -83,6 +83,7 @@ def main():
     NUM_DECODER_LAYERS = config["num_decoder_layers"]
     DIM_FEEDFORWARD = config["dim_feedforward"]
     DROPOUT = config["dropout"]
+    POSITIONAL_ENCODING_TYPE = config.get("positional_encoding_type", "sinusoidal")
     DATASET_NAME = config.get("dataset_name", "wmt17")
     DATASET_CONFIG = config.get("dataset_config", "de-en")
     WARMUP_STEPS = config.get("warmup_steps", 4000)
@@ -203,7 +204,8 @@ def main():
         num_decoder_layers=NUM_DECODER_LAYERS,
         dim_feedforward=DIM_FEEDFORWARD,
         dropout=DROPOUT,
-        max_len=MAX_SEQ_LENGTH
+        max_len=MAX_SEQ_LENGTH,
+        positional_encoding_type=POSITIONAL_ENCODING_TYPE
     )
     model.to(DEVICE)
 
@@ -246,9 +248,14 @@ def main():
 
     # 7. Training Loop
     print("Starting training...")
-    # Use workspace directory for checkpoints
-    WORKSPACE_DIR = "/data/cat/ws/tosa098h-transformer-ws"
-    weights_dir = os.path.join(WORKSPACE_DIR, "weights_wmt17")
+    
+    if "weights_dir" in config:
+        weights_dir = config["weights_dir"]
+    else:
+        # Use workspace directory for checkpoints
+        WORKSPACE_DIR = "/data/cat/ws/tosa098h-transformer-ws"
+        weights_dir = os.path.join(WORKSPACE_DIR, "weights_wmt17")
+    
     os.makedirs(weights_dir, exist_ok=True)
     
     # Also save tokenizer data there if needed, but weights are most important

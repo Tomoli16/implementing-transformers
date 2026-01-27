@@ -15,25 +15,47 @@ class Transformer(nn.Module):
         num_decoder_layers: int, 
         dim_feedforward: int, 
         dropout: float = 0.1, 
-        max_len: int = 5000
+        max_len: int = 5000,
+        positional_encoding_type: str = "sinusoidal" # "sinusoidal" or "rope"
     ):
         super().__init__()
         
+        self.positional_encoding_type = positional_encoding_type
+        use_rope = (positional_encoding_type == "rope")
+
         # Shared Embeddings for Encoder and Decoder
         self.embedding = Embeddings(d_model, vocab_size)
         
         # Positional Encoding
-        self.pos_encoding = PositionalEncoding(d_model, max_len, dropout)
+        if use_rope:
+            # If RoPE is used, we only need dropout here, no additive PE
+            self.pos_encoding = nn.Dropout(dropout)
+        else:
+            self.pos_encoding = PositionalEncoding(d_model, max_len, dropout)
         
         # Encoder
         self.encoder_layers = nn.ModuleList([
-            BaseTransformerLayer(input_dim=d_model, num_heads=n_heads, feature_dim=dim_feedforward, dropout=dropout)
+            BaseTransformerLayer(
+                input_dim=d_model, 
+                num_heads=n_heads, 
+                feature_dim=dim_feedforward, 
+                dropout=dropout,
+                use_rope=use_rope,
+                max_len=max_len
+            )
             for _ in range(num_encoder_layers)
         ])
         
         # Decoder
         self.decoder_layers = nn.ModuleList([
-            TransformerDecoderLayer(input_dim=d_model, num_heads=n_heads, feature_dim=dim_feedforward, dropout=dropout)
+            TransformerDecoderLayer(
+                input_dim=d_model, 
+                num_heads=n_heads, 
+                feature_dim=dim_feedforward, 
+                dropout=dropout,
+                use_rope=use_rope,
+                max_len=max_len
+            )
             for _ in range(num_decoder_layers)
         ])
         
