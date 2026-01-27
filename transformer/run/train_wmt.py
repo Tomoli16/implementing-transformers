@@ -417,12 +417,18 @@ def main():
                 v_loss = run_validation(epoch, global_step)
                 if v_loss < best_val_loss:
                     best_val_loss = v_loss
+                    save_path = os.path.join(weights_dir, "wmt17_best_val_loss.pt")
+                    torch.save(model.state_dict(), save_path)
+                    print(f"Saved best validation loss checkpoint to {save_path}")
             
             # BLEU Validation every 20k steps
             if global_step > 0 and global_step % 20000 == 0:
                 bleu = run_bleu_eval(global_step)
                 if bleu > best_bleu_score:
                     best_bleu_score = bleu
+                    save_path = os.path.join(weights_dir, "wmt17_best_bleu.pt")
+                    torch.save(model.state_dict(), save_path)
+                    print(f"Saved best BLEU score checkpoint to {save_path}")
 
             # Save checkpoint every 50k steps
             if global_step > 0 and global_step % 50000 == 0:
@@ -438,6 +444,9 @@ def main():
         v_loss = run_validation(epoch, global_step)
         if v_loss < best_val_loss:
             best_val_loss = v_loss
+            save_path = os.path.join(weights_dir, "wmt17_best_val_loss.pt")
+            torch.save(model.state_dict(), save_path)
+            print(f"Saved best validation loss checkpoint to {save_path}")
         
         # Save checkpoint
         save_path = os.path.join(weights_dir, f"wmt17_epoch_{epoch+1}.pt")
@@ -452,6 +461,9 @@ def main():
     final_bleu = run_bleu_eval(global_step)
     if final_bleu > best_bleu_score:
         best_bleu_score = final_bleu
+        save_path = os.path.join(weights_dir, "wmt17_best_bleu.pt")
+        torch.save(model.state_dict(), save_path)
+        print(f"Saved best BLEU score checkpoint to {save_path}")
 
     summary_data = [
         ["Total Training Time", total_time_str],

@@ -3,6 +3,8 @@ import os
 import torch
 import argparse
 import yaml
+import sacrebleu
+from datasets import load_dataset
 from transformers import GPT2Tokenizer
 from tqdm import tqdm
 
@@ -95,6 +97,7 @@ def main():
     parser.add_argument("--config", type=str, default="transformer/configs/wmt17.yaml", help="Path to config file")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to model checkpoint (.pt)")
     parser.add_argument("--output", type=str, default="qualitative_report.txt", help="Output file path")
+    parser.add_argument("--bleu", action="store_true", help="Run BLEU evaluation on a subset of validation data")
     args = parser.parse_args()
 
     # Setup
@@ -149,6 +152,49 @@ def main():
             f.write("-" * 50 + "\n")
             
     print(f"\nReport saved to {args.output}")
+
+    if args.bleu:
+        print("\nRunning BLEU Evaluation on Validation Subset...")
+        
+        # Load Validation Data (Small subset)
+        DATASET_NAME = config.get("dataset_name", "wmt17")
+        DATASET_CONFIG = config.get("dataset_config", "de-en")
+        
+        # Use workspace cache
+        WORKSPACE_DIR = "/data/cat/ws/tosa098h-transformer-ws"
+        CACHE_DIR = os.path.join(WORKSPACE_DIR, "cache_huggingface")
+        
+        try:
+            print(f"Loading {DATASET_NAME} dataset...")
+            dataset = load_dataset(DATASET_NAME, DATASET_CONFIG, split="validation[:100]", trust_remote_code=True, cache_dir=CACHE_DIR)
+        except Exception as e:
+            print(f"Error loading dataset: {e}")
+            return
+
+        refs = []
+        hyps = []
+        
+        print("Translating validation subset...")
+        for item in tqdm(dataset):
+            src = item['translation']['de']
+            tgt = item['translation']['en']
+            
+            hyp = translate(model, tokenizer, src, DEVICE, max_len=config.get("max_seq_length", 100))
+            
+            refs.append(tgt)
+            hyps.append(hyp)
+            
+        bleu = sacrebleu.corpus_bleu(hyps, [refs])
+        print(f"\nBLEU Score (on 100 val samples): {bleu.score:.2f}")
+        
+        # Append to report
+        with open(args.output, "a") as f:
+            f.write("\n" + "="*50 + "\n")
+            f.write(f"BLEU Evaluation (100 samples)\n")
+            f.write(f"Score: {bleu.score:.2f}\n")
+            f.write("="*50 + "\n")
+            
+        print(f"BLEU score appended to {args.output}")
 
 if __name__ == "__main__":
     main()

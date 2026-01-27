@@ -1,0 +1,36 @@
+Qualitative Translation Report
+Date: Tue Jan 27 09:46:33 AM CET 2026
+Checkpoint: /data/cat/ws/tosa098h-transformer-ws/weights_wmt17/wmt17_epoch_5.pt
+Config: configs/wmt17.yaml
+==================================================
+
+Source (DE): Hallo Welt.
+Transl (EN): Hello World.
+--------------------------------------------------
+Source (DE): Die Katze sitzt auf der Matte.
+Transl (EN): The cat is sitting on the mat.
+--------------------------------------------------
+Source (DE): Wie geht es dir heute?
+Transl (EN): How can you do it today?
+--------------------------------------------------
+Source (DE): Ich bin müde, weil ich gestern bis spät in die Nacht gearbeitet habe.
+Transl (EN): I am tired because I worked in the night yesterday until late.
+--------------------------------------------------
+Source (DE): Künstliche Intelligenz wird die Welt verändern.
+Transl (EN): Artistic intelligence will change the world.
+--------------------------------------------------
+Source (DE): Der Mann sah den Jungen mit dem Fernrohr.
+Transl (EN): The man saw the boys with the pipe.
+--------------------------------------------------
+Source (DE): Das Wetter ist heute sehr schön und die Sonne scheint.
+Transl (EN): The weather is beautiful today and the sun seems to be.
+--------------------------------------------------
+Source (DE): Können Sie mir bitte sagen, wie ich zum Bahnhof komme?
+Transl (EN): Could you please tell me how to get to the railway station?
+--------------------------------------------------
+Source (DE): Maschinelles Lernen ist ein faszinierendes Forschungsfeld.
+Transl (EN): Machine learning is a fascinating field of research.
+--------------------------------------------------
+Source (DE): Obwohl es regnete, gingen wir im Park spazieren.
+Transl (EN): Although it was rainy, we walked in the park.
+--------------------------------------------------
