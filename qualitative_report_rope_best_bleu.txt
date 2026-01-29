@@ -1,0 +1,41 @@
+Qualitative Translation Report
+Date: Tue Jan 27 04:24:09 PM CET 2026
+Checkpoint: /data/cat/ws/tosa098h-transformer-ws/weights_wmt17_rope/wmt17_best_bleu.pt
+Config: configs/wmt17_rope.yaml
+==================================================
+
+Source (DE): Hallo Welt.
+Transl (EN): Hello World.
+--------------------------------------------------
+Source (DE): Die Katze sitzt auf der Matte.
+Transl (EN): The cat is sitting on the mat.
+--------------------------------------------------
+Source (DE): Wie geht es dir heute?
+Transl (EN): What is the situation today?
+--------------------------------------------------
+Source (DE): Ich bin müde, weil ich gestern bis spät in die Nacht gearbeitet habe.
+Transl (EN): I am tired because I worked late in the night.
+--------------------------------------------------
+Source (DE): Künstliche Intelligenz wird die Welt verändern.
+Transl (EN): Fine intelligence will change the world.
+--------------------------------------------------
+Source (DE): Der Mann sah den Jungen mit dem Fernrohr.
+Transl (EN): The man saw the boy with the remote pipe.
+--------------------------------------------------
+Source (DE): Das Wetter ist heute sehr schön und die Sonne scheint.
+Transl (EN): The weather is very beautiful and the sun is shining.
+--------------------------------------------------
+Source (DE): Können Sie mir bitte sagen, wie ich zum Bahnhof komme?
+Transl (EN): Can you tell me how I get to the railway station?
+--------------------------------------------------
+Source (DE): Maschinelles Lernen ist ein faszinierendes Forschungsfeld.
+Transl (EN): Machine learning is a fascinating research field.
+--------------------------------------------------
+Source (DE): Obwohl es regnete, gingen wir im Park spazieren.
+Transl (EN): The room was very small and the bed was very small.
+--------------------------------------------------
+
+==================================================
+BLEU Evaluation (100 samples)
+Score: 39.95
+==================================================
